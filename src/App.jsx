@@ -4,9 +4,27 @@ import ApiKeyModal from './components/ApiKeyModal';
 import TemplateSection from './components/TemplateSection';
 import ProposalForm from './components/ProposalForm';
 import ProposalResult from './components/ProposalResult';
-import { generateProposal, generateCoverImage } from './utils/gemini';
+import { generateProposal, generateCoverImage, generateSectionImage } from './utils/gemini';
 
 const STORAGE_KEY = 'gemini_api_key';
+
+function parseSections(markdown) {
+  const lines = markdown.split('\n');
+  const sections = [];
+  let current = null;
+  let h2Index = 0;
+
+  for (const line of lines) {
+    if (line.startsWith('## ')) {
+      if (current) sections.push(current);
+      current = { index: h2Index++, title: line.replace(/^## /, '').trim(), content: '' };
+    } else if (current) {
+      current.content += line + '\n';
+    }
+  }
+  if (current) sections.push(current);
+  return sections;
+}
 
 const defaultForm = {
   title: '',
@@ -26,6 +44,7 @@ export default function App() {
   const [loadingStep, setLoadingStep] = useState('');
   const [result, setResult] = useState('');
   const [coverImage, setCoverImage] = useState('');
+  const [inlineImages, setInlineImages] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -42,6 +61,7 @@ export default function App() {
     setError('');
     setResult('');
     setCoverImage('');
+    setInlineImages([]);
     setLoading(true);
 
     try {
@@ -77,6 +97,29 @@ export default function App() {
           setCoverImage(img);
         } catch {
           // image failure is non-fatal
+        }
+
+        setLoadingStep('inline-images');
+        try {
+          const sections = parseSections(text);
+          const proposalContext = `${form.title || ''} ${form.requirements.slice(0, 150)}`.trim();
+          const images = [];
+          for (const section of sections.slice(0, 3)) {
+            try {
+              const img = await generateSectionImage({
+                apiKey,
+                sectionTitle: section.title,
+                sectionContent: section.content,
+                proposalContext,
+              });
+              images.push({ index: section.index, dataUrl: img });
+            } catch {
+              // skip failed section image
+            }
+          }
+          setInlineImages(images);
+        } catch {
+          // inline image failure is non-fatal
         }
       }
     } catch (e) {
@@ -124,6 +167,7 @@ export default function App() {
           <ProposalResult
             markdown={result}
             coverImage={coverImage}
+            inlineImages={inlineImages}
             loading={loading}
             loadingStep={loadingStep}
             error={error}

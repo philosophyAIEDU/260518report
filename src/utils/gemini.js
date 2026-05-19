@@ -47,13 +47,7 @@ ${newRequirements}
   return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
 }
 
-export async function generateCoverImage({ apiKey, proposalTitle, proposalSummary }) {
-  const prompt = `Create a professional, modern business proposal cover image for:
-Title: "${proposalTitle}"
-Context: ${proposalSummary}
-
-Style: Clean, corporate, professional. Use a blue/purple gradient background with subtle geometric shapes. Include abstract business icons or elements. The image should look like a professional document cover page. High quality, 16:9 aspect ratio.`;
-
+async function callImageModel(apiKey, prompt) {
   const data = await callGemini(apiKey, IMAGE_MODEL, {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
@@ -67,6 +61,27 @@ Style: Clean, corporate, professional. Use a blue/purple gradient background wit
   if (!imgPart) throw new Error('이미지 생성 결과를 받지 못했습니다.');
 
   return `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}`;
+}
+
+export async function generateCoverImage({ apiKey, proposalTitle, proposalSummary }) {
+  const prompt = `Create a professional, modern business proposal cover image for:
+Title: "${proposalTitle}"
+Context: ${proposalSummary}
+
+Style: Clean, corporate, professional. Use a blue/purple gradient background with subtle geometric shapes. Include abstract business icons or elements. The image should look like a professional document cover page. High quality, 16:9 aspect ratio.`;
+
+  return callImageModel(apiKey, prompt);
+}
+
+export async function generateSectionImage({ apiKey, sectionTitle, sectionContent, proposalContext }) {
+  const prompt = `Create a professional business illustration for a proposal section.
+Section title: "${sectionTitle}"
+Section content: ${sectionContent.slice(0, 300)}
+Overall proposal context: ${proposalContext}
+
+Style: Clean, modern flat design illustration. Professional business visual. Blue/purple color palette. Conceptual visual metaphor directly relevant to "${sectionTitle}". Wide banner format, 16:9 ratio.`;
+
+  return callImageModel(apiKey, prompt);
 }
 
 export async function validateApiKey(apiKey) {
