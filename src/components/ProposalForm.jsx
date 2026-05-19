@@ -73,7 +73,7 @@ export default function ProposalForm({ values, onChange, onGenerate, loading, ha
               checked={values.generateImage}
               onChange={handleCheck('generateImage')}
             />
-            <span>이미지 생성 (커버 + 본문 섹션)</span>
+            <span>이미지 포함 제안서 생성</span>
             <span className="badge badge-accent" style={{ marginLeft: 6 }}>AI 이미지</span>
           </label>
         </div>

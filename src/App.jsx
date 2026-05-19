@@ -4,27 +4,9 @@ import ApiKeyModal from './components/ApiKeyModal';
 import TemplateSection from './components/TemplateSection';
 import ProposalForm from './components/ProposalForm';
 import ProposalResult from './components/ProposalResult';
-import { generateProposal, generateCoverImage, generateSectionImage } from './utils/gemini';
+import { generateProposal, generateProposalWithImages } from './utils/gemini';
 
 const STORAGE_KEY = 'gemini_api_key';
-
-function parseSections(markdown) {
-  const lines = markdown.split('\n');
-  const sections = [];
-  let current = null;
-  let h2Index = 0;
-
-  for (const line of lines) {
-    if (line.startsWith('## ')) {
-      if (current) sections.push(current);
-      current = { index: h2Index++, title: line.replace(/^## /, '').trim(), content: '' };
-    } else if (current) {
-      current.content += line + '\n';
-    }
-  }
-  if (current) sections.push(current);
-  return sections;
-}
 
 const defaultForm = {
   title: '',
@@ -43,8 +25,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
   const [result, setResult] = useState('');
-  const [coverImage, setCoverImage] = useState('');
-  const [inlineImages, setInlineImages] = useState([]);
+  const [proposalParts, setProposalParts] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -60,8 +41,7 @@ export default function App() {
   async function handleGenerate() {
     setError('');
     setResult('');
-    setCoverImage('');
-    setInlineImages([]);
+    setProposalParts([]);
     setLoading(true);
 
     try {
@@ -77,50 +57,25 @@ export default function App() {
         form.requirements,
       ].filter(Boolean).join('\n');
 
-      const text = await generateProposal({
-        apiKey,
-        templateText: template,
-        newRequirements: requirements,
-        language: form.language,
-      });
-
-      setResult(text);
-
       if (form.generateImage) {
-        setLoadingStep('image');
-        try {
-          const img = await generateCoverImage({
-            apiKey,
-            proposalTitle: form.title || '사업 제안서',
-            proposalSummary: form.requirements.slice(0, 200),
-          });
-          setCoverImage(img);
-        } catch {
-          // image failure is non-fatal
-        }
-
-        setLoadingStep('inline-images');
-        try {
-          const sections = parseSections(text);
-          const proposalContext = `${form.title || ''} ${form.requirements.slice(0, 150)}`.trim();
-          const images = [];
-          for (const section of sections.slice(0, 3)) {
-            try {
-              const img = await generateSectionImage({
-                apiKey,
-                sectionTitle: section.title,
-                sectionContent: section.content,
-                proposalContext,
-              });
-              images.push({ index: section.index, dataUrl: img });
-            } catch {
-              // skip failed section image
-            }
-          }
-          setInlineImages(images);
-        } catch {
-          // inline image failure is non-fatal
-        }
+        const parts = await generateProposalWithImages({
+          apiKey,
+          templateText: template,
+          newRequirements: requirements,
+          language: form.language,
+        });
+        setProposalParts(parts);
+        // extract plain text for copy/download
+        const textOnly = parts.filter(p => p.type === 'text').map(p => p.content).join('\n');
+        setResult(textOnly);
+      } else {
+        const text = await generateProposal({
+          apiKey,
+          templateText: template,
+          newRequirements: requirements,
+          language: form.language,
+        });
+        setResult(text);
       }
     } catch (e) {
       setError(e.message || '제안서 생성 중 오류가 발생했습니다.');
@@ -166,8 +121,8 @@ export default function App() {
         <div id="result-section" style={{ gridColumn: '1 / -1' }}>
           <ProposalResult
             markdown={result}
-            coverImage={coverImage}
-            inlineImages={inlineImages}
+            proposalParts={proposalParts}
+            withImages={form.generateImage}
             loading={loading}
             loadingStep={loadingStep}
             error={error}
