@@ -69,11 +69,23 @@ function escHtml(str) {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export default function ProposalResult({ markdown, proposalParts, withImages, loading, loadingStep, error }) {
+// Inject inline images after the matching </h2> tag (0-based index)
+function injectInlineImages(html, inlineImages) {
+  if (!inlineImages || inlineImages.length === 0) return html;
+  let h2Count = 0;
+  return html.replace(/<\/h2>/g, (match) => {
+    const img = inlineImages.find((s) => s.index === h2Count);
+    h2Count++;
+    if (img) {
+      return `${match}<img src="${img.dataUrl}" alt="섹션 이미지" class="inline-section-image" />`;
+    }
+    return match;
+  });
+}
+
+export default function ProposalResult({ markdown, inlineImages, withImages, loading, loadingStep, error }) {
   const [copied, setCopied] = useState(false);
   const contentRef = useRef();
-
-  const hasParts = proposalParts && proposalParts.length > 0;
 
   function handleCopy() {
     navigator.clipboard.writeText(markdown).then(() => {
@@ -93,19 +105,7 @@ export default function ProposalResult({ markdown, proposalParts, withImages, lo
   }
 
   function handleDownloadHtml() {
-    let bodyContent;
-    if (hasParts) {
-      bodyContent = proposalParts.map((part) => {
-        if (part.type === 'text') return markdownToHtml(part.content);
-        if (part.type === 'image') {
-          return `<img src="${part.dataUrl}" alt="제안서 이미지" style="width:100%;max-height:260px;object-fit:cover;border-radius:8px;margin:16px 0 24px">`;
-        }
-        return '';
-      }).join('');
-    } else {
-      bodyContent = markdownToHtml(markdown);
-    }
-
+    const body = injectInlineImages(markdownToHtml(markdown), inlineImages);
     const html = `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -126,12 +126,13 @@ export default function ProposalResult({ markdown, proposalParts, withImages, lo
   strong { color: #1a1a2e; }
   hr { border: none; border-top: 2px solid #e8e8f0; margin: 24px 0; }
   img { max-width: 100%; border-radius: 8px; }
+  .inline-section-image { width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; margin: 12px 0 20px; display: block; }
   pre { background: #f5f5f5; padding: 12px; border-radius: 6px; overflow-x: auto; }
   code { background: #f0f0f8; padding: 2px 5px; border-radius: 3px; font-size: 12px; }
 </style>
 </head>
 <body>
-${bodyContent}
+${body}
 </body>
 </html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -145,15 +146,11 @@ ${bodyContent}
 
   if (!loading && !markdown && !error) return null;
 
-  const steps = withImages
-    ? [
-        { id: 'analyze', label: '제안서 양식 분석 중...' },
-        { id: 'generate', label: 'AI가 제안서와 이미지를 함께 작성 중...' },
-      ]
-    : [
-        { id: 'analyze', label: '제안서 양식 분석 중...' },
-        { id: 'generate', label: 'AI가 제안서 작성 중...' },
-      ];
+  const steps = [
+    { id: 'analyze', label: '제안서 양식 분석 중...' },
+    { id: 'generate', label: 'AI가 제안서 작성 중... (텍스트 모델)' },
+    ...(withImages ? [{ id: 'image', label: '생성된 내용 기반으로 이미지 생성 중... (이미지 모델)' }] : []),
+  ];
 
   return (
     <div className="result-panel visible">
@@ -162,7 +159,8 @@ ${bodyContent}
           <div className="result-title">
             <span>📝</span>
             <span>생성된 제안서</span>
-            {markdown && <span className="badge badge-success">완료</span>}
+            {markdown && !loading && <span className="badge badge-success">완료</span>}
+            {markdown && loading && withImages && <span className="badge badge-accent">이미지 생성 중...</span>}
           </div>
           {markdown && (
             <div className="result-actions">
@@ -180,7 +178,7 @@ ${bodyContent}
         </div>
 
         <div className="result-body">
-          {loading && (
+          {loading && !markdown && (
             <div className="loading-overlay">
               <div className="spinner" />
               <div className="loading-text">AI가 제안서를 작성하고 있습니다...</div>
@@ -214,32 +212,17 @@ ${bodyContent}
             </div>
           )}
 
-          {!loading && (hasParts || markdown) && (
+          {markdown && (
             <div className="proposal-content" ref={contentRef}>
-              {hasParts
-                ? proposalParts.map((part, i) => {
-                    if (part.type === 'text') {
-                      return (
-                        <div
-                          key={i}
-                          dangerouslySetInnerHTML={{ __html: markdownToHtml(part.content) }}
-                        />
-                      );
-                    }
-                    if (part.type === 'image') {
-                      return (
-                        <img
-                          key={i}
-                          src={part.dataUrl}
-                          alt="제안서 이미지"
-                          className="inline-section-image"
-                        />
-                      );
-                    }
-                    return null;
-                  })
-                : <div dangerouslySetInnerHTML={{ __html: markdownToHtml(markdown) }} />
-              }
+              <div
+                dangerouslySetInnerHTML={{ __html: injectInlineImages(markdownToHtml(markdown), inlineImages) }}
+              />
+              {loading && withImages && (
+                <div className="image-generating-notice">
+                  <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
+                  <span>섹션 이미지 생성 중...</span>
+                </div>
+              )}
             </div>
           )}
         </div>

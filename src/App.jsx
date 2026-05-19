@@ -4,9 +4,28 @@ import ApiKeyModal from './components/ApiKeyModal';
 import TemplateSection from './components/TemplateSection';
 import ProposalForm from './components/ProposalForm';
 import ProposalResult from './components/ProposalResult';
-import { generateProposal, generateProposalWithImages } from './utils/gemini';
+import { generateProposal, generateSectionImage } from './utils/gemini';
 
 const STORAGE_KEY = 'gemini_api_key';
+
+// Parse ## headings from generated markdown into sections
+function parseSections(markdown) {
+  const lines = markdown.split('\n');
+  const sections = [];
+  let current = null;
+  let index = 0;
+
+  for (const line of lines) {
+    if (line.startsWith('## ')) {
+      if (current) sections.push(current);
+      current = { index: index++, title: line.replace(/^## /, '').trim(), content: '' };
+    } else if (current) {
+      current.content += line + '\n';
+    }
+  }
+  if (current) sections.push(current);
+  return sections;
+}
 
 const defaultForm = {
   title: '',
@@ -25,7 +44,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
   const [result, setResult] = useState('');
-  const [proposalParts, setProposalParts] = useState([]);
+  const [inlineImages, setInlineImages] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -41,7 +60,7 @@ export default function App() {
   async function handleGenerate() {
     setError('');
     setResult('');
-    setProposalParts([]);
+    setInlineImages([]);
     setLoading(true);
 
     try {
@@ -57,25 +76,35 @@ export default function App() {
         form.requirements,
       ].filter(Boolean).join('\n');
 
+      // Step 1: generate proposal text with the text model
+      const text = await generateProposal({
+        apiKey,
+        templateText: template,
+        newRequirements: requirements,
+        language: form.language,
+      });
+      setResult(text);
+
+      // Step 2: generate images for each major section based on the actual text
       if (form.generateImage) {
-        const parts = await generateProposalWithImages({
-          apiKey,
-          templateText: template,
-          newRequirements: requirements,
-          language: form.language,
-        });
-        setProposalParts(parts);
-        // extract plain text for copy/download
-        const textOnly = parts.filter(p => p.type === 'text').map(p => p.content).join('\n');
-        setResult(textOnly);
-      } else {
-        const text = await generateProposal({
-          apiKey,
-          templateText: template,
-          newRequirements: requirements,
-          language: form.language,
-        });
-        setResult(text);
+        setLoadingStep('image');
+        const sections = parseSections(text);
+        const images = [];
+
+        for (const section of sections.slice(0, 4)) {
+          try {
+            const dataUrl = await generateSectionImage({
+              apiKey,
+              sectionTitle: section.title,
+              sectionContent: section.content,
+            });
+            images.push({ index: section.index, dataUrl });
+            // update progressively so user sees images appear one by one
+            setInlineImages([...images]);
+          } catch {
+            // skip failed section — non-fatal
+          }
+        }
       }
     } catch (e) {
       setError(e.message || '제안서 생성 중 오류가 발생했습니다.');
@@ -121,7 +150,7 @@ export default function App() {
         <div id="result-section" style={{ gridColumn: '1 / -1' }}>
           <ProposalResult
             markdown={result}
-            proposalParts={proposalParts}
+            inlineImages={inlineImages}
             withImages={form.generateImage}
             loading={loading}
             loadingStep={loadingStep}

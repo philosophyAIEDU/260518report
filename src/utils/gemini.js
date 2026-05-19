@@ -47,53 +47,33 @@ ${newRequirements}
   return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
 }
 
-// Generates an interleaved text+image proposal in a single model call.
-// Returns [{type:'text', content:string} | {type:'image', dataUrl:string}]
-export async function generateProposalWithImages({ apiKey, templateText, newRequirements, language }) {
-  const langLabel = language === 'en' ? '영어' : '한국어';
+// Generates a contextual image for a single proposal section based on actual text content.
+export async function generateSectionImage({ apiKey, sectionTitle, sectionContent }) {
+  const prompt = `Create a professional business illustration for a proposal section.
 
-  const prompt = `당신은 전문 제안서 작성 전문가입니다. 아래 제안서 양식을 참고하여 새 요구사항에 맞는 완전한 제안서를 작성하세요.
+Section title: "${sectionTitle}"
+Section content:
+${sectionContent.slice(0, 400)}
 
-작성 규칙:
-- 제안서 양식의 구조와 섹션 구성을 그대로 따르세요
-- 내용은 새로운 요구사항에 맞게 완전히 새로 작성하세요
-- 텍스트는 Markdown 형식으로 작성하세요 (# 제목, ## 소제목, ### 세부 항목)
-- 각 주요 섹션(## 헤딩) 바로 다음에 해당 섹션 내용을 시각적으로 표현하는 전문적인 비즈니스 이미지를 생성하세요
-- 이미지 스타일: 클린하고 모던한 플랫 디자인, 파란색/보라색 계열, 해당 섹션 주제와 직접 관련된 시각적 은유
-- 전문적이고 설득력 있는 문체를 사용하세요
-- 답변은 ${langLabel}로 작성하세요
-
-[제안서 양식]
-${templateText}
-
----
-
-[새 제안서 요구사항]
-${newRequirements}
-
-위 양식의 모든 섹션을 포함하여 완전한 제안서를 작성하고, 각 주요 섹션마다 적절한 이미지를 포함해주세요.`;
+Requirements:
+- Visually represent the key concept of this specific section
+- Style: clean modern flat design, blue/purple color palette, professional business aesthetic
+- Wide banner format (16:9), high quality
+- The image should directly relate to the section's subject matter`;
 
   const data = await callGemini(apiKey, IMAGE_MODEL, {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
-      responseModalities: ['text', 'image'],
-      temperature: 0.7,
+      responseModalities: ['image'],
+      temperature: 0.4,
     },
   });
 
   const parts = data.candidates?.[0]?.content?.parts || [];
-  if (!parts.length) throw new Error('제안서 생성 결과를 받지 못했습니다.');
+  const imgPart = parts.find((p) => p.inlineData);
+  if (!imgPart) throw new Error('이미지 생성 결과를 받지 못했습니다.');
 
-  return parts
-    .map((part) => {
-      if (part.text !== undefined) return { type: 'text', content: part.text };
-      if (part.inlineData) return {
-        type: 'image',
-        dataUrl: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`,
-      };
-      return null;
-    })
-    .filter(Boolean);
+  return `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}`;
 }
 
 export async function validateApiKey(apiKey) {
